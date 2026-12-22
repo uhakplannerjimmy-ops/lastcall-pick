@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #1c2420;
+  --color-muted: #5b665f;
+  --color-line: #dde3df;
+  --color-paper: #f5f7f5;
+  --color-brand: #17573f;
+  --color-brand-soft: #e2eee7;
+  --color-urgent: #c7381c;
+  --font-sans: "Pretendard", -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}

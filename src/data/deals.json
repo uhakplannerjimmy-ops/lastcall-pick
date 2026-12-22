@@ -1,0 +1,47 @@
+[
+  {
+    "id": "bakery-geomdan-01",
+    "storeName": "[샘플] 검단 식빵집",
+    "category": "베이커리",
+    "area": "검단신도시",
+    "title": "오늘 구운 빵 랜덤 3종 묶음",
+    "description": "당일 구운 식빵·소금빵·단팥빵 중 남은 빵으로 3개를 담아드려요. 구성은 매장 상황에 따라 달라집니다.",
+    "originalPrice": 12000,
+    "salePrice": 7000,
+    "quantity": 5,
+    "pickupStart": "19:00",
+    "closesAt": "21:00",
+    "address": "인천 서구 당하동 (검단신도시)",
+    "mapQuery": "인천 검단신도시 아라역"
+  },
+  {
+    "id": "banchan-gyeyang-01",
+    "storeName": "[샘플] 계산동 반찬가게",
+    "category": "반찬",
+    "area": "계양구",
+    "title": "저녁 반찬 4팩 골라담기",
+    "description": "나물·볶음·조림 등 진열된 반찬 중 4팩을 직접 골라 담으세요. 당일 조리한 반찬만 판매합니다.",
+    "originalPrice": 16000,
+    "salePrice": 10000,
+    "quantity": 8,
+    "pickupStart": "18:00",
+    "closesAt": "20:00",
+    "address": "인천 계양구 계산동",
+    "mapQuery": "인천 계양구 계산역"
+  },
+  {
+    "id": "cafe-gyeyang-01",
+    "storeName": "[샘플] 작전동 카페",
+    "category": "카페",
+    "area": "계양구",
+    "title": "조각 케이크 + 아메리카노 세트",
+    "description": "쇼케이스에 남은 조각 케이크 1개와 아메리카노 1잔 세트예요. 케이크 종류는 매장에서 고를 수 있어요.",
+    "originalPrice": 11000,
+    "salePrice": 7500,
+    "quantity": 4,
+    "pickupStart": "20:00",
+    "closesAt": "22:00",
+    "address": "인천 계양구 작전동",
+    "mapQuery": "인천 계양구 작전역"
+  }
+]
