@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { getStatus, sortByClosing, type Deal } from "@/lib/deals";
+import { formatTime, getStatus, type Deal } from "@/lib/deals";
 import { useNow } from "@/lib/use-now";
 import { Notice } from "./notice";
 import { Price } from "./price";
@@ -16,7 +16,7 @@ export function DealList({ deals, initialNow }: { deals: Deal[]; initialNow: num
 
   return (
     <ul className="space-y-4">
-      {sortByClosing(deals, now).map((deal) => {
+      {deals.map((deal) => {
         const status = getStatus(deal, now);
         return (
           <li key={deal.id}>
@@ -24,11 +24,17 @@ export function DealList({ deals, initialNow }: { deals: Deal[]; initialNow: num
               href={`/deals/${deal.id}`}
               className="block overflow-hidden rounded-xl border border-line bg-white active:bg-paper"
             >
+              {deal.imageUrl && (
+                <img
+                  src={deal.imageUrl}
+                  alt=""
+                  loading="lazy"
+                  className={`aspect-[4/3] w-full bg-line object-cover ${status.state === "closed" ? "opacity-60" : ""}`}
+                />
+              )}
               <div className={`space-y-3 p-4 ${status.state === "closed" ? "opacity-60" : ""}`}>
                 <div className="flex items-start justify-between gap-3">
-                  <p className="text-sm text-muted">
-                    {deal.area} · {deal.category}
-                  </p>
+                  <p className="text-sm text-muted">{deal.category}</p>
                   <StatusBadge status={status} />
                 </div>
                 <div>
@@ -37,7 +43,7 @@ export function DealList({ deals, initialNow }: { deals: Deal[]; initialNow: num
                 </div>
                 <Price deal={deal} />
                 <p className="text-sm tabular-nums text-muted">
-                  픽업 {deal.pickupStart}~{deal.closesAt} · 준비 수량 {deal.quantity}개
+                  픽업 {formatTime(deal.pickupStart)}~{formatTime(deal.closesAt)} · 준비 수량 {deal.quantity}개
                 </p>
               </div>
               <Notice />

@@ -1,29 +1,33 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { LiveStatus } from "@/components/live-status";
 import { Notice } from "@/components/notice";
 import { Price } from "@/components/price";
-import { getDeal } from "@/lib/deals";
+import { formatTime } from "@/lib/deals";
+import { fetchDeal } from "@/lib/deals-api";
 
 export const dynamic = "force-dynamic";
+
+// 메타데이터와 본문이 한 요청에서 같은 조회를 공유한다.
+const getDeal = cache(fetchDeal);
 
 type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const deal = getDeal((await params).id);
+  const deal = await getDeal((await params).id);
   return deal ? { title: deal.title, description: `${deal.storeName} · ${deal.description}` } : {};
 }
 
 export default async function DealPage({ params }: Props) {
-  const deal = getDeal((await params).id);
+  const deal = await getDeal((await params).id);
   if (!deal) notFound();
 
-  const query = encodeURIComponent(deal.mapQuery);
+  const query = encodeURIComponent(deal.storeName);
   const rows = [
-    ["픽업 시간", `${deal.pickupStart}~${deal.closesAt}`],
+    ["픽업 시간", `${formatTime(deal.pickupStart)}~${formatTime(deal.closesAt)}`],
     ["준비 수량", `${deal.quantity}개`],
-    ["위치", deal.address],
   ];
 
   return (
@@ -32,11 +36,12 @@ export default async function DealPage({ params }: Props) {
         ← 목록으로
       </Link>
       <article className="overflow-hidden rounded-xl border border-line bg-white">
+        {deal.imageUrl && (
+          <img src={deal.imageUrl} alt={deal.title} className="aspect-[4/3] w-full bg-line object-cover" />
+        )}
         <div className="space-y-5 p-4">
           <div className="flex items-start justify-between gap-3">
-            <p className="text-sm text-muted">
-              {deal.area} · {deal.category}
-            </p>
+            <p className="text-sm text-muted">{deal.category}</p>
             <LiveStatus deal={deal} initialNow={Date.now()} />
           </div>
           <div>
@@ -70,14 +75,6 @@ export default async function DealPage({ params }: Props) {
             >
               카카오맵에서 보기
             </a>
-            {deal.phone && (
-              <a
-                href={`tel:${deal.phone}`}
-                className="flex min-h-12 items-center justify-center rounded-lg border border-line font-semibold active:bg-paper"
-              >
-                매장에 전화하기
-              </a>
-            )}
           </div>
         </div>
         <Notice />

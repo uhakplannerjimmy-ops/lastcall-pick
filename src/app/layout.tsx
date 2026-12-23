@@ -20,8 +20,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Link href="/" className="flex min-h-11 items-center text-lg font-bold text-brand">
               라스트콜픽
             </Link>
-            <Link href="/partner" className="flex min-h-11 items-center text-sm text-muted">
-              매장 등록
+            <Link href="/post" className="flex min-h-11 items-center text-sm text-muted">
+              마감 상품 등록
             </Link>
           </header>
           <main className="flex-1 px-4 pb-10 pt-2">{children}</main>
