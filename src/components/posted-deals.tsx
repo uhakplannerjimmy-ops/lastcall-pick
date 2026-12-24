@@ -2,10 +2,19 @@
 
 import { useState } from "react";
 import { formatTime, formatWon, type Deal } from "@/lib/deals";
-import { closeDeal, fetchPickupsByDeal, type PickupRow } from "@/lib/deals-api";
+import { closeDeal, fetchPickupsByDeal, repostDeal, type PickupRow } from "@/lib/deals-api";
 
-export function PostedDeals({ deals, onClosed }: { deals: Deal[]; onClosed: () => Promise<void> }) {
+export function PostedDeals({
+  deals,
+  storeId,
+  onClosed,
+}: {
+  deals: Deal[];
+  storeId: string;
+  onClosed: () => Promise<void>;
+}) {
   const [closingId, setClosingId] = useState<string | null>(null);
+  const [repostingId, setRepostingId] = useState<string | null>(null);
   const [openDealId, setOpenDealId] = useState<string | null>(null);
   const [pickupsByDeal, setPickupsByDeal] = useState<Record<string, PickupRow[]>>({});
   const [loadingDealId, setLoadingDealId] = useState<string | null>(null);
@@ -23,6 +32,29 @@ export function PostedDeals({ deals, onClosed }: { deals: Deal[]; onClosed: () =
       setError("마감 처리하지 못했어요. 잠시 후 다시 눌러주세요.");
     } finally {
       setClosingId(null);
+    }
+  }
+
+  async function handleRepost(deal: Deal) {
+    if (
+      !confirm(
+        `'${deal.title}'을(를) 오늘 날짜로 재등록할까요?\n기존 사진과 가격, 시간(${formatTime(deal.pickupStart)}~${formatTime(deal.closesAt)})이 그대로 올라가요.`
+      )
+    ) {
+      return;
+    }
+    setError("");
+    setRepostingId(deal.id);
+    try {
+      await repostDeal(deal, storeId);
+      await onClosed();
+    } catch (cause) {
+      console.error("재등록 실패", cause);
+      setError(
+        cause instanceof Error ? cause.message : "재등록하지 못했어요. 잠시 후 다시 눌러주세요."
+      );
+    } finally {
+      setRepostingId(null);
     }
   }
 
@@ -47,7 +79,7 @@ export function PostedDeals({ deals, onClosed }: { deals: Deal[]; onClosed: () =
     }
   }
 
-  if (deals.length === 0) return <p className="mt-3 text-sm text-muted">아직 등록된 상품이 없어요.</p>;
+  if (deals.length === 0) return <p className="mt-3 text-sm text-muted">최근 2일간 등록된 상품이 없어요.</p>;
 
   return (
     <>
@@ -88,7 +120,14 @@ export function PostedDeals({ deals, onClosed }: { deals: Deal[]; onClosed: () =
                     {isOpen ? "목록 닫기" : "신청자"}
                   </button>
                   {deal.isClosed ? (
-                    <span className="px-2 text-center text-xs text-muted">마감됨</span>
+                    <button
+                      type="button"
+                      disabled={repostingId !== null}
+                      onClick={() => handleRepost(deal)}
+                      className="min-h-9 rounded-lg border border-brand bg-brand-soft px-2.5 text-xs font-semibold text-brand active:bg-brand active:text-white disabled:opacity-50"
+                    >
+                      {repostingId === deal.id ? "등록 중…" : "재등록"}
+                    </button>
                   ) : (
                     <button
                       type="button"
