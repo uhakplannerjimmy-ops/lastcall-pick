@@ -44,13 +44,29 @@ function client() {
   return supabase;
 }
 
-/** 입주민 화면: 마감 처리되지 않은 상품을 최신순으로 */
+function getKstTodayStartIso(): string {
+  const kstOffsetMs = 9 * 60 * 60 * 1000;
+  const kstNow = new Date(Date.now() + kstOffsetMs);
+  const kstMidnightUtcMs = Date.UTC(
+    kstNow.getUTCFullYear(),
+    kstNow.getUTCMonth(),
+    kstNow.getUTCDate(),
+    0,
+    0,
+    0,
+    0
+  );
+  return new Date(kstMidnightUtcMs - kstOffsetMs).toISOString();
+}
+
+/** 입주민 화면: 마감 처리되지 않은 오늘 등록 상품을 최신순으로 */
 export async function fetchOpenDeals() {
   const { data, error } = await client()
     .from("deals")
     .select(COLUMNS)
     .eq("is_closed", false)
     .gt("quantity", 0)
+    .gte("created_at", getKstTodayStartIso())
     .order("created_at", { ascending: false })
     .returns<Row[]>();
   if (error) throw error;
