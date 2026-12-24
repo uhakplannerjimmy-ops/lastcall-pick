@@ -12,10 +12,11 @@ export function PostBoard() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [store, setStore] = useState<Store | null>(null);
 
-  // 로그인 / 회원가입 폼 상태
-  const [mode, setMode] = useState<"login" | "signup">("login");
+  // 로그인 / 회원가입 / 비밀번호 찾기 폼 상태
+  const [mode, setMode] = useState<"login" | "signup" | "forgot" | "reset">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [authMsg, setAuthMsg] = useState<string | null>(null);
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
@@ -82,11 +83,17 @@ export function PostBoard() {
 
     const {
       data: { subscription },
-    } = client.auth.onAuthStateChange((_event, session) => {
+    } = client.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
+      if (event === "PASSWORD_RECOVERY") {
+        setMode("reset");
+        setAuthMsg(null);
+      }
       if (session?.user) {
         setUserEmail(session.user.email ?? "로그인됨");
-        void loadStoreAndDeals();
+        if (event !== "PASSWORD_RECOVERY") {
+          void loadStoreAndDeals();
+        }
       } else {
         setUserEmail(null);
         setStore(null);
@@ -109,14 +116,38 @@ export function PostBoard() {
       if (mode === "login") {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
-      } else {
+      } else if (mode === "signup") {
         const { error } = await supabase.auth.signUp({ email, password });
         if (error) throw error;
         setAuthMsg("가입이 완료되었습니다! 이메일 인증 링크를 확인한 뒤 로그인해 주세요.");
         setMode("login");
+      } else if (mode === "forgot") {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: `${window.location.origin}/post`,
+        });
+        if (error) throw error;
+        setAuthMsg("비밀번호 재설정 메일을 보냈어요. 메일함의 링크를 눌러 주세요.");
       }
     } catch (error) {
       setAuthMsg(error instanceof Error ? error.message : "인증 중 오류가 발생했어요.");
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleUpdatePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase) return;
+    setAuthMsg(null);
+    setAuthSubmitting(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      setNewPassword("");
+      setMode("login");
+      await loadStoreAndDeals();
+    } catch (error) {
+      setAuthMsg(error instanceof Error ? error.message : "비밀번호 변경에 실패했어요.");
     } finally {
       setAuthSubmitting(false);
     }
@@ -154,13 +185,53 @@ export function PostBoard() {
     return <p className="text-sm text-muted">로그인 상태 확인 중…</p>;
   }
 
-  // 1) 로그인 전 화면
+  // 0) 메일의 재설정 링크를 타고 들어왔을 때: 새 비밀번호 설정 화면
+  if (mode === "reset") {
+    return (
+      <div className="rounded-xl border border-line bg-surface p-5 shadow-sm">
+        <h2 className="text-lg font-bold">새 비밀번호 설정</h2>
+        <p className="mt-1 text-sm text-muted">앞으로 로그인에 사용할 새 비밀번호를 입력해 주세요.</p>
+        <form onSubmit={handleUpdatePassword} className="mt-4 space-y-3">
+          <div>
+            <label className="block text-sm font-medium">새 비밀번호</label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="6자리 이상 입력"
+              className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
+            />
+          </div>
+          {authMsg && <p className="text-sm text-urgent">{authMsg}</p>}
+          <button
+            type="submit"
+            disabled={authSubmitting}
+            className="min-h-11 w-full rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {authSubmitting ? "변경 중…" : "비밀번호 변경하기"}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  // 1) 로그인 전 화면 (로그인 / 회원가입 / 비밀번호 찾기)
   if (!userEmail) {
     return (
       <div className="rounded-xl border border-line bg-surface p-5 shadow-sm">
-        <h2 className="text-lg font-bold">{mode === "login" ? "사장님 로그인" : "사장님 회원가입"}</h2>
+        <h2 className="text-lg font-bold">
+          {mode === "login"
+            ? "사장님 로그인"
+            : mode === "signup"
+              ? "사장님 회원가입"
+              : "비밀번호 찾기"}
+        </h2>
         <p className="mt-1 text-sm text-muted">
-          본인 가게 상품과 픽업 내역만 안전하게 관리하려면 로그인이 필요해요.
+          {mode === "forgot"
+            ? "가입한 이메일을 입력하시면 비밀번호 재설정 링크를 보내드려요."
+            : "한 번 로그인하면 로그아웃하기 전까지 계속 유지돼요."}
         </p>
 
         <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3">
@@ -175,18 +246,20 @@ export function PostBoard() {
               className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
             />
           </div>
-          <div>
-            <label className="block text-sm font-medium">비밀번호</label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="6자리 이상 입력"
-              className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
-            />
-          </div>
+          {mode !== "forgot" && (
+            <div>
+              <label className="block text-sm font-medium">비밀번호</label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="6자리 이상 입력"
+                className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
+              />
+            </div>
+          )}
 
           {authMsg && <p className="text-sm text-urgent">{authMsg}</p>}
 
@@ -195,20 +268,54 @@ export function PostBoard() {
             disabled={authSubmitting}
             className="min-h-11 w-full rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
-            {authSubmitting ? "처리 중…" : mode === "login" ? "로그인" : "회원가입"}
+            {authSubmitting
+              ? "처리 중…"
+              : mode === "login"
+                ? "로그인"
+                : mode === "signup"
+                  ? "회원가입"
+                  : "재설정 메일 보내기"}
           </button>
         </form>
 
-        <button
-          type="button"
-          onClick={() => {
-            setAuthMsg(null);
-            setMode(mode === "login" ? "signup" : "login");
-          }}
-          className="mt-3 w-full text-center text-sm font-medium text-brand underline"
-        >
-          {mode === "login" ? "처음 오셨나요? 사장님 회원가입" : "이미 계정이 있나요? 로그인"}
-        </button>
+        <div className="mt-3 flex flex-col gap-2 text-center text-sm">
+          {mode === "login" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMsg(null);
+                  setMode("signup");
+                }}
+                className="font-medium text-brand underline"
+              >
+                처음 오셨나요? 사장님 회원가입
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMsg(null);
+                  setMode("forgot");
+                }}
+                className="text-xs text-muted underline"
+              >
+                비밀번호를 잊으셨나요?
+              </button>
+            </>
+          )}
+          {mode !== "login" && (
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMsg(null);
+                setMode("login");
+              }}
+              className="font-medium text-brand underline"
+            >
+              로그인 화면으로 돌아가기
+            </button>
+          )}
+        </div>
       </div>
     );
   }
