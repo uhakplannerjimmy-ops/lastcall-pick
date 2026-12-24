@@ -407,7 +407,7 @@ export function PostBoard() {
           </div>
         )}
         {!deals && !failed && <p className="mt-3 text-sm text-muted">불러오는 중…</p>}
-        {deals && <PostedDeals deals={deals} onClosed={loadDealsOnly} />}
+        {deals && <PostedDeals deals={deals} storeId={store.id} onClosed={loadDealsOnly} />}
       </section>
     </div>
   );
