@@ -4,6 +4,7 @@ import { supabase } from "./supabase";
 const BUCKET = "deal-images";
 const COLUMNS =
   "id, store_id, store_name, store_address, seller_phone, category, title, description, original_price, sale_price, quantity, pickup_start, closes_at, image_url, is_closed";
+const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
 
 export type Store = {
   id: string;
@@ -84,6 +85,23 @@ function getKstTodayStartIso(): string {
   return new Date(kstMidnightUtcMs - kstOffsetMs).toISOString();
 }
 
+function toTodayWithSameClock(isoStr: string, nowMs: number): string {
+  const kstOffsetMs = 9 * 60 * 60 * 1000;
+  const prevKst = new Date(Date.parse(isoStr) + kstOffsetMs);
+  const todayKst = new Date(nowMs + kstOffsetMs);
+
+  const mergedUtcMs = Date.UTC(
+    todayKst.getUTCFullYear(),
+    todayKst.getUTCMonth(),
+    todayKst.getUTCDate(),
+    prevKst.getUTCHours(),
+    prevKst.getUTCMinutes(),
+    0,
+    0
+  );
+  return new Date(mergedUtcMs - kstOffsetMs).toISOString();
+}
+
 /** 사장님 화면: 로그인한 계정의 가게 정보 조회 */
 export async function fetchMyStore(): Promise<Store | null> {
   const {
@@ -142,11 +160,14 @@ export async function fetchOpenDeals() {
   return data.map(toDeal);
 }
 
-/** 사장님 화면: 본인 가게의 마감 처리된 것까지 최근 50개 */
+/** 사장님 화면: 본인 가게의 최근 2일(48시간) 이내 등록 상품만 */
 export async function fetchRecentDeals(storeId?: string) {
+  const twoDaysAgoIso = new Date(Date.now() - TWO_DAYS_MS).toISOString();
+
   let query = client()
     .from("deals")
     .select(COLUMNS)
+    .gte("created_at", twoDaysAgoIso)
     .order("created_at", { ascending: false })
     .limit(50);
 
@@ -194,6 +215,35 @@ export async function createDeal(
     pickup_start: deal.pickupStart,
     closes_at: deal.closesAt,
     image_url: imageUrl,
+    is_closed: false,
+  });
+  if (error) throw error;
+}
+
+/** 사장님 화면: 기존 상품(사진 포함)을 오늘 같은 픽업/마감 시간대로 재등록 */
+export async function repostDeal(deal: Deal, storeId: string) {
+  const now = Date.now();
+  const pickupStart = toTodayWithSameClock(deal.pickupStart, now);
+  const closesAt = toTodayWithSameClock(deal.closesAt, now);
+
+  if (Date.parse(closesAt) <= now) {
+    throw new Error("오늘 기준 마감 시각이 이미 지났어요. 상단 폼에서 시간을 바꿔 새로 등록해 주세요.");
+  }
+
+  const { error } = await client().from("deals").insert({
+    store_id: storeId,
+    store_name: deal.storeName,
+    store_address: deal.storeAddress ?? null,
+    seller_phone: deal.sellerPhone ?? null,
+    category: deal.category,
+    title: deal.title,
+    description: deal.description,
+    original_price: deal.originalPrice,
+    sale_price: deal.salePrice,
+    quantity: deal.quantity,
+    pickup_start: pickupStart,
+    closes_at: closesAt,
+    image_url: deal.imageUrl,
     is_closed: false,
   });
   if (error) throw error;
