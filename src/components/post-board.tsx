@@ -58,7 +58,8 @@ export function PostBoard() {
   }, [store]);
 
   useEffect(() => {
-    if (!supabase) {
+    const client = supabase;
+    if (!client) {
       setAuthLoading(false);
       return;
     }
@@ -68,7 +69,7 @@ export function PostBoard() {
     const init = async () => {
       const {
         data: { session },
-      } = await supabase.auth.getSession();
+      } = await client.auth.getSession();
       if (!mounted) return;
       if (session?.user) {
         setUserEmail(session.user.email ?? "로그인됨");
@@ -81,7 +82,7 @@ export function PostBoard() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = client.auth.onAuthStateChange((_event, session) => {
       if (!mounted) return;
       if (session?.user) {
         setUserEmail(session.user.email ?? "로그인됨");
