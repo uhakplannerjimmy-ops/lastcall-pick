@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { DealPickupButton } from "@/components/deal-pickup-button";
 import { LiveStatus } from "@/components/live-status";
 import { Notice } from "@/components/notice";
 import { Price } from "@/components/price";
@@ -29,8 +30,6 @@ export default async function DealPage({ params }: Props) {
     ["픽업 시간", `${formatTime(deal.pickupStart)}~${formatTime(deal.closesAt)}`],
     ["준비 수량", `${deal.quantity}개`],
   ];
-
-  const isClosed = deal.isClosed || deal.quantity <= 0 || Date.parse(deal.closesAt) <= Date.now();
 
   return (
     <div>
@@ -69,22 +68,7 @@ export default async function DealPage({ params }: Props) {
             >
               네이버 지도에서 보기
             </a>
-            {isClosed ? (
-              <button
-                type="button"
-                disabled
-                className="flex min-h-12 w-full items-center justify-center rounded-lg bg-line font-semibold text-muted"
-              >
-                마감된 상품입니다
-              </button>
-            ) : (
-              <Link
-                href={`/?pickup=${deal.id}`}
-                className="flex min-h-12 items-center justify-center rounded-lg bg-brand font-semibold text-white active:opacity-80"
-              >
-                픽업 신청하기
-              </Link>
-            )}
+            <DealPickupButton deal={deal} />
           </div>
         </div>
         <Notice />
