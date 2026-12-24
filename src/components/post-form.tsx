@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CATEGORIES, todayAt } from "@/lib/deals";
-import { createDeal } from "@/lib/deals-api";
+import { createDeal, type Store } from "@/lib/deals-api";
 import { resizeImage } from "@/lib/resize-image";
 
 const inputClass = "mt-1 block min-h-12 w-full rounded-lg border border-line bg-white px-3 py-2 text-base font-normal";
@@ -48,7 +48,13 @@ function Field({ label, ...props }: { label: string } & React.ComponentProps<"in
   );
 }
 
-export function PostForm({ onPosted }: { onPosted: () => Promise<void> }) {
+export function PostForm({
+  onPosted,
+  store,
+}: {
+  onPosted: () => Promise<void>;
+  store: Store;
+}) {
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [busy, setBusy] = useState<"photo" | "submit" | null>(null);
   const [error, setError] = useState("");
@@ -86,14 +92,14 @@ export function PostForm({ onPosted }: { onPosted: () => Promise<void> }) {
 
     setBusy("submit");
     try {
-      await createDeal(input, photo?.blob ?? null);
+      await createDeal(input, photo?.blob ?? null, store.id);
       form.reset();
       setPhoto(null);
       setMessage("등록했어요. 입주민 화면에 바로 보여요.");
       await onPosted();
     } catch (cause) {
       console.error("상품 등록 실패", cause);
-      setError("등록하지 못했어요. 인터넷 연결을 확인하고 다시 눌러주세요.");
+      setError("등록하지 못했어요. 로그인 상태와 인터넷 연결을 확인하고 다시 눌러주세요.");
     } finally {
       setBusy(null);
     }
@@ -123,9 +129,31 @@ export function PostForm({ onPosted }: { onPosted: () => Promise<void> }) {
         )}
       </fieldset>
 
-      <Field label="매장명" name="storeName" required maxLength={40} />
-      <Field label="매장 위치 (선택)" name="storeAddress" placeholder="예: 파라곤센트럴파크 상가 1층" maxLength={80} />
-      <Field label="사장님 연락처 (선택)" name="sellerPhone" type="tel" placeholder="예: 010-1234-5678" maxLength={30} />
+      <Field
+        key={`name-${store.id}`}
+        label="매장명"
+        name="storeName"
+        required
+        maxLength={40}
+        defaultValue={store.name}
+      />
+      <Field
+        key={`addr-${store.id}`}
+        label="매장 위치 (선택)"
+        name="storeAddress"
+        placeholder="예: 파라곤센트럴파크 상가 1층"
+        maxLength={80}
+        defaultValue={store.address ?? ""}
+      />
+      <Field
+        key={`phone-${store.id}`}
+        label="사장님 연락처 (선택)"
+        name="sellerPhone"
+        type="tel"
+        placeholder="예: 010-1234-5678"
+        maxLength={30}
+        defaultValue={store.phone ?? ""}
+      />
       <label className="block text-sm font-semibold">
         카테고리
         <select name="category" className={inputClass}>
