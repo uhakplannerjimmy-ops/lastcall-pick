@@ -2,10 +2,13 @@
 
 import { useState } from "react";
 import { formatTime, formatWon, type Deal } from "@/lib/deals";
-import { closeDeal } from "@/lib/deals-api";
+import { closeDeal, fetchPickupsByDeal, type PickupRow } from "@/lib/deals-api";
 
 export function PostedDeals({ deals, onClosed }: { deals: Deal[]; onClosed: () => Promise<void> }) {
   const [closingId, setClosingId] = useState<string | null>(null);
+  const [openDealId, setOpenDealId] = useState<string | null>(null);
+  const [pickupsByDeal, setPickupsByDeal] = useState<Record<string, PickupRow[]>>({});
+  const [loadingDealId, setLoadingDealId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   async function handleClose(deal: Deal) {
@@ -23,6 +26,27 @@ export function PostedDeals({ deals, onClosed }: { deals: Deal[]; onClosed: () =
     }
   }
 
+  async function handleTogglePickups(dealId: string) {
+    if (openDealId === dealId) {
+      setOpenDealId(null);
+      return;
+    }
+    setOpenDealId(dealId);
+    if (pickupsByDeal[dealId]) return;
+
+    setError("");
+    setLoadingDealId(dealId);
+    try {
+      const rows = await fetchPickupsByDeal(dealId);
+      setPickupsByDeal((prev) => ({ ...prev, [dealId]: rows }));
+    } catch (cause) {
+      console.error("신청자 목록 조회 실패", cause);
+      setError("신청자 목록을 불러오지 못했어요. (RLS 정책 확인 필요)");
+    } finally {
+      setLoadingDealId(null);
+    }
+  }
+
   if (deals.length === 0) return <p className="mt-3 text-sm text-muted">아직 등록된 상품이 없어요.</p>;
 
   return (
@@ -33,32 +57,75 @@ export function PostedDeals({ deals, onClosed }: { deals: Deal[]; onClosed: () =
         </p>
       )}
       <ul className="mt-3 divide-y divide-line rounded-xl border border-line bg-white">
-        {deals.map((deal) => (
-          <li key={deal.id} className="flex items-center gap-3 p-3">
-            {deal.imageUrl && (
-              <img src={deal.imageUrl} alt="" loading="lazy" className="size-16 shrink-0 rounded-lg bg-line object-cover" />
-            )}
-            <div className={`min-w-0 flex-1 ${deal.isClosed ? "opacity-60" : ""}`}>
-              <p className="text-xs text-muted">{deal.storeName}</p>
-              <p className="font-semibold leading-snug">{deal.title}</p>
-              <p className="mt-0.5 text-xs tabular-nums text-muted">
-                {formatWon(deal.salePrice)} · {deal.quantity}개 · {formatTime(deal.closesAt)} 마감
-              </p>
-            </div>
-            {deal.isClosed ? (
-              <span className="shrink-0 px-2 text-sm text-muted">마감됨</span>
-            ) : (
-              <button
-                type="button"
-                disabled={closingId !== null}
-                onClick={() => handleClose(deal)}
-                className="min-h-11 shrink-0 rounded-lg border border-brand px-3 text-sm font-semibold text-brand active:bg-brand-soft disabled:opacity-50"
-              >
-                {closingId === deal.id ? "처리 중…" : "마감 완료"}
-              </button>
-            )}
-          </li>
-        ))}
+        {deals.map((deal) => {
+          const isOpen = openDealId === deal.id;
+          const rows = pickupsByDeal[deal.id] ?? [];
+
+          return (
+            <li key={deal.id} className="p-3">
+              <div className="flex items-center gap-3">
+                {deal.imageUrl && (
+                  <img
+                    src={deal.imageUrl}
+                    alt=""
+                    loading="lazy"
+                    className="size-16 shrink-0 rounded-lg bg-line object-cover"
+                  />
+                )}
+                <div className={`min-w-0 flex-1 ${deal.isClosed ? "opacity-60" : ""}`}>
+                  <p className="text-xs text-muted">{deal.storeName}</p>
+                  <p className="font-semibold leading-snug">{deal.title}</p>
+                  <p className="mt-0.5 text-xs tabular-nums text-muted">
+                    {formatWon(deal.salePrice)} · {deal.quantity}개 · {formatTime(deal.closesAt)} 마감
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-col gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePickups(deal.id)}
+                    className="min-h-9 rounded-lg border border-line px-2.5 text-xs font-semibold text-ink active:bg-paper"
+                  >
+                    {isOpen ? "목록 닫기" : "신청자"}
+                  </button>
+                  {deal.isClosed ? (
+                    <span className="px-2 text-center text-xs text-muted">마감됨</span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={closingId !== null}
+                      onClick={() => handleClose(deal)}
+                      className="min-h-9 rounded-lg border border-brand px-2.5 text-xs font-semibold text-brand active:bg-brand-soft disabled:opacity-50"
+                    >
+                      {closingId === deal.id ? "처리 중…" : "마감 완료"}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {isOpen && (
+                <div className="mt-3 rounded-lg bg-paper p-3 text-xs">
+                  {loadingDealId === deal.id ? (
+                    <p className="text-muted">불러오는 중…</p>
+                  ) : rows.length === 0 ? (
+                    <p className="text-muted">아직 픽업 신청이 없어요.</p>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {rows.map((r) => (
+                        <li key={r.id} className="flex items-center justify-between gap-2">
+                          <span className="font-medium tabular-nums">
+                            {r.buyer_phone} · {r.qty}개
+                            {r.eta_text ? ` (${r.eta_text})` : ""}
+                          </span>
+                          <span className="tabular-nums text-muted">{formatTime(r.created_at)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </>
   );

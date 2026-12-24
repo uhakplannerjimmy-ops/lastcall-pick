@@ -16,6 +16,8 @@ function toInput(form: FormData) {
   const now = Date.now();
   return {
     storeName: text("storeName"),
+    storeAddress: text("storeAddress") || null,
+    sellerPhone: text("sellerPhone") || null,
     category: text("category"),
     title: text("title"),
     description: text("description"),
@@ -41,7 +43,7 @@ function Field({ label, ...props }: { label: string } & React.ComponentProps<"in
   return (
     <label className="block text-sm font-semibold">
       {label}
-      <input required className={inputClass} {...props} />
+      <input className={inputClass} {...props} />
     </label>
   );
 }
@@ -58,7 +60,7 @@ export function PostForm({ onPosted }: { onPosted: () => Promise<void> }) {
 
   async function handlePhoto(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-    event.target.value = ""; // 같은 사진을 다시 골라도 change가 발생하게 한다.
+    event.target.value = "";
     if (!file) return;
     setError("");
     setBusy("photo");
@@ -121,7 +123,9 @@ export function PostForm({ onPosted }: { onPosted: () => Promise<void> }) {
         )}
       </fieldset>
 
-      <Field label="매장명" name="storeName" maxLength={40} />
+      <Field label="매장명" name="storeName" required maxLength={40} />
+      <Field label="매장 위치 (선택)" name="storeAddress" placeholder="예: 파라곤센트럴파크 상가 1층" maxLength={80} />
+      <Field label="사장님 연락처 (선택)" name="sellerPhone" type="tel" placeholder="예: 010-1234-5678" maxLength={30} />
       <label className="block text-sm font-semibold">
         카테고리
         <select name="category" className={inputClass}>
@@ -130,19 +134,19 @@ export function PostForm({ onPosted }: { onPosted: () => Promise<void> }) {
           ))}
         </select>
       </label>
-      <Field label="품목명" name="title" placeholder="예: 오늘 구운 빵 3종 묶음" maxLength={40} />
+      <Field label="품목명" name="title" required placeholder="예: 오늘 구운 빵 3종 묶음" maxLength={40} />
       <label className="block text-sm font-semibold">
         설명 (선택)
         <textarea name="description" rows={3} maxLength={200} className={inputClass} />
       </label>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="원가 (원)" name="originalPrice" type="number" inputMode="numeric" min={1} max={10_000_000} />
-        <Field label="마감가 (원)" name="salePrice" type="number" inputMode="numeric" min={1} max={10_000_000} />
+        <Field label="원가 (원)" name="originalPrice" type="number" required inputMode="numeric" min={1} max={10_000_000} />
+        <Field label="마감가 (원)" name="salePrice" type="number" required inputMode="numeric" min={1} max={10_000_000} />
       </div>
-      <Field label="수량 (개)" name="quantity" type="number" inputMode="numeric" min={1} max={9999} />
+      <Field label="수량 (개)" name="quantity" type="number" required inputMode="numeric" min={1} max={9999} />
       <div className="grid grid-cols-2 gap-3">
-        <Field label="오늘 픽업 시작" name="pickupStart" type="time" defaultValue="19:00" />
-        <Field label="오늘 마감" name="closesAt" type="time" defaultValue="21:00" />
+        <Field label="오늘 픽업 시작" name="pickupStart" type="time" required defaultValue="19:00" />
+        <Field label="오늘 마감" name="closesAt" type="time" required defaultValue="21:00" />
       </div>
 
       {error && (

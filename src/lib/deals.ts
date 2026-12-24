@@ -3,6 +3,8 @@ export const CATEGORIES = ["베이커리", "스시", "정육", "과일", "반찬
 export type Deal = {
   id: string;
   storeName: string;
+  storeAddress?: string | null;
+  sellerPhone?: string | null;
   category: string;
   title: string;
   description: string;
@@ -37,7 +39,9 @@ export type DealStatus = {
 export function getStatus(deal: Deal, now: number): DealStatus {
   const remaining = Date.parse(deal.closesAt) - now;
 
-  if (deal.isClosed || remaining <= 0) return { state: "closed", label: "마감" };
+  if (deal.isClosed || deal.quantity <= 0 || remaining <= 0) {
+    return { state: "closed", label: "마감" };
+  }
   if (now < Date.parse(deal.pickupStart)) {
     return { state: "upcoming", label: `${formatTime(deal.pickupStart)}부터 픽업` };
   }

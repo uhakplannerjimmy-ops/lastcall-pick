@@ -3,11 +3,13 @@ import { supabase } from "./supabase";
 
 const BUCKET = "deal-images";
 const COLUMNS =
-  "id, store_name, category, title, description, original_price, sale_price, quantity, pickup_start, closes_at, image_url, is_closed";
+  "id, store_name, store_address, seller_phone, category, title, description, original_price, sale_price, quantity, pickup_start, closes_at, image_url, is_closed";
 
 type Row = {
   id: string | number;
   store_name: string;
+  store_address: string | null;
+  seller_phone: string | null;
   category: string;
   title: string;
   description: string | null;
@@ -23,6 +25,8 @@ type Row = {
 const toDeal = (row: Row): Deal => ({
   id: String(row.id),
   storeName: row.store_name,
+  storeAddress: row.store_address,
+  sellerPhone: row.seller_phone,
   category: row.category,
   title: row.title,
   description: row.description ?? "",
@@ -46,6 +50,7 @@ export async function fetchOpenDeals() {
     .from("deals")
     .select(COLUMNS)
     .eq("is_closed", false)
+    .gt("quantity", 0)
     .order("created_at", { ascending: false })
     .returns<Row[]>();
   if (error) throw error;
@@ -66,7 +71,6 @@ export async function fetchRecentDeals() {
 
 export async function fetchDeal(id: string) {
   const { data, error } = await client().from("deals").select(COLUMNS).eq("id", id).maybeSingle<Row>();
-  // 22P02: id 형식이 아닌 주소로 들어온 경우
   if (error?.code === "22P02") return null;
   if (error) throw error;
   return data && toDeal(data);
@@ -84,6 +88,8 @@ export async function createDeal(deal: Omit<Deal, "id" | "imageUrl" | "isClosed"
 
   const { error } = await client().from("deals").insert({
     store_name: deal.storeName,
+    store_address: deal.storeAddress ?? null,
+    seller_phone: deal.sellerPhone ?? null,
     category: deal.category,
     title: deal.title,
     description: deal.description,
@@ -101,6 +107,54 @@ export async function createDeal(deal: Omit<Deal, "id" | "imageUrl" | "isClosed"
 export async function closeDeal(id: string) {
   const { data, error } = await client().from("deals").update({ is_closed: true }).eq("id", id).select("id");
   if (error) throw error;
-  // RLS에 막힌 업데이트는 오류 없이 0건으로 돌아온다.
   if (data.length === 0) throw new Error("마감 처리된 상품이 없습니다.");
+}
+
+export type PickupRpcResult = {
+  pickup_id: string;
+  remaining_qty: number;
+  is_closed: boolean;
+  store_name: string | null;
+  store_address: string | null;
+  seller_phone: string | null;
+};
+
+export async function createPickupAndClose(input: {
+  dealId: string;
+  buyerPhone: string;
+  qty: number;
+  etaText?: string;
+}): Promise<PickupRpcResult> {
+  const { data, error } = await client().rpc("create_pickup_and_close", {
+    p_deal_id: input.dealId,
+    p_buyer_phone: input.buyerPhone,
+    p_qty: input.qty,
+    p_eta_text: input.etaText?.trim() ? input.etaText.trim() : null,
+  });
+  if (error) throw error;
+
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error("픽업 신청 결과를 확인할 수 없습니다.");
+  return row as PickupRpcResult;
+}
+
+export type PickupRow = {
+  id: string;
+  deal_id: string;
+  buyer_phone: string;
+  qty: number;
+  eta_text: string | null;
+  created_at: string;
+};
+
+/** 사장님 화면: 특정 상품의 픽업 신청 내역 */
+export async function fetchPickupsByDeal(dealId: string): Promise<PickupRow[]> {
+  const { data, error } = await client()
+    .from("pickups")
+    .select("id, deal_id, buyer_phone, qty, eta_text, created_at")
+    .eq("deal_id", dealId)
+    .order("created_at", { ascending: false })
+    .returns<PickupRow[]>();
+  if (error) throw error;
+  return data;
 }
