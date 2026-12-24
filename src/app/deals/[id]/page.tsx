@@ -30,6 +30,8 @@ export default async function DealPage({ params }: Props) {
     ["준비 수량", `${deal.quantity}개`],
   ];
 
+  const isClosed = deal.isClosed || deal.quantity <= 0 || Date.parse(deal.closesAt) <= Date.now();
+
   return (
     <div>
       <Link href="/" className="inline-flex min-h-11 items-center text-sm text-muted">
@@ -63,18 +65,26 @@ export default async function DealPage({ params }: Props) {
               href={`https://map.naver.com/p/search/${query}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex min-h-12 items-center justify-center rounded-lg bg-brand font-semibold text-white active:opacity-80"
+              className="flex min-h-12 items-center justify-center rounded-lg border border-line font-semibold active:bg-paper"
             >
               네이버 지도에서 보기
             </a>
-            <a
-              href={`https://map.kakao.com/link/search/${query}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex min-h-12 items-center justify-center rounded-lg border border-line font-semibold active:bg-paper"
-            >
-              카카오맵에서 보기
-            </a>
+            {isClosed ? (
+              <button
+                type="button"
+                disabled
+                className="flex min-h-12 w-full items-center justify-center rounded-lg bg-line font-semibold text-muted"
+              >
+                마감된 상품입니다
+              </button>
+            ) : (
+              <Link
+                href={`/?pickup=${deal.id}`}
+                className="flex min-h-12 items-center justify-center rounded-lg bg-brand font-semibold text-white active:opacity-80"
+              >
+                픽업 신청하기
+              </Link>
+            )}
           </div>
         </div>
         <Notice />
