@@ -3,10 +3,27 @@ import { supabase } from "./supabase";
 
 const BUCKET = "deal-images";
 const COLUMNS =
-  "id, store_name, store_address, seller_phone, category, title, description, original_price, sale_price, quantity, pickup_start, closes_at, image_url, is_closed";
+  "id, store_id, store_name, store_address, seller_phone, category, title, description, original_price, sale_price, quantity, pickup_start, closes_at, image_url, is_closed";
+
+export type Store = {
+  id: string;
+  ownerId: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+};
+
+type StoreRow = {
+  id: string;
+  owner_id: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+};
 
 type Row = {
   id: string | number;
+  store_id: string | null;
   store_name: string;
   store_address: string | null;
   seller_phone: string | null;
@@ -21,6 +38,14 @@ type Row = {
   image_url: string | null;
   is_closed: boolean;
 };
+
+const toStore = (row: StoreRow): Store => ({
+  id: row.id,
+  ownerId: row.owner_id,
+  name: row.name,
+  address: row.address,
+  phone: row.phone,
+});
 
 const toDeal = (row: Row): Deal => ({
   id: String(row.id),
@@ -59,6 +84,50 @@ function getKstTodayStartIso(): string {
   return new Date(kstMidnightUtcMs - kstOffsetMs).toISOString();
 }
 
+/** 사장님 화면: 로그인한 계정의 가게 정보 조회 */
+export async function fetchMyStore(): Promise<Store | null> {
+  const {
+    data: { user },
+    error: authError,
+  } = await client().auth.getUser();
+  if (authError) throw authError;
+  if (!user) return null;
+
+  const { data, error } = await client()
+    .from("stores")
+    .select("id, owner_id, name, address, phone")
+    .eq("owner_id", user.id)
+    .maybeSingle<StoreRow>();
+  if (error) throw error;
+  return data ? toStore(data) : null;
+}
+
+/** 사장님 화면: 최초 1회 본인 가게 등록 */
+export async function createMyStore(input: {
+  name: string;
+  address?: string | null;
+  phone?: string | null;
+}): Promise<Store> {
+  const {
+    data: { user },
+    error: authError,
+  } = await client().auth.getUser();
+  if (authError || !user) throw new Error("로그인이 필요합니다.");
+
+  const { data, error } = await client()
+    .from("stores")
+    .insert({
+      owner_id: user.id,
+      name: input.name.trim(),
+      address: input.address?.trim() || null,
+      phone: input.phone?.trim() || null,
+    })
+    .select("id, owner_id, name, address, phone")
+    .single<StoreRow>();
+  if (error) throw error;
+  return toStore(data);
+}
+
 /** 입주민 화면: 마감 처리되지 않은 오늘 등록 상품을 최신순으로 */
 export async function fetchOpenDeals() {
   const { data, error } = await client()
@@ -73,14 +142,19 @@ export async function fetchOpenDeals() {
   return data.map(toDeal);
 }
 
-/** 사장님 화면: 마감 처리된 것까지 최근 50개 */
-export async function fetchRecentDeals() {
-  const { data, error } = await client()
+/** 사장님 화면: 본인 가게의 마감 처리된 것까지 최근 50개 */
+export async function fetchRecentDeals(storeId?: string) {
+  let query = client()
     .from("deals")
     .select(COLUMNS)
     .order("created_at", { ascending: false })
-    .limit(50)
-    .returns<Row[]>();
+    .limit(50);
+
+  if (storeId) {
+    query = query.eq("store_id", storeId);
+  }
+
+  const { data, error } = await query.returns<Row[]>();
   if (error) throw error;
   return data.map(toDeal);
 }
@@ -92,7 +166,11 @@ export async function fetchDeal(id: string) {
   return data && toDeal(data);
 }
 
-export async function createDeal(deal: Omit<Deal, "id" | "imageUrl" | "isClosed">, photo: Blob | null) {
+export async function createDeal(
+  deal: Omit<Deal, "id" | "imageUrl" | "isClosed">,
+  photo: Blob | null,
+  storeId?: string
+) {
   let imageUrl: string | null = null;
   if (photo) {
     const bucket = client().storage.from(BUCKET);
@@ -103,6 +181,7 @@ export async function createDeal(deal: Omit<Deal, "id" | "imageUrl" | "isClosed"
   }
 
   const { error } = await client().from("deals").insert({
+    store_id: storeId ?? null,
     store_name: deal.storeName,
     store_address: deal.storeAddress ?? null,
     seller_phone: deal.sellerPhone ?? null,
