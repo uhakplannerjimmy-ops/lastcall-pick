@@ -12,6 +12,8 @@ export type Store = {
   name: string;
   address: string | null;
   phone: string | null;
+  lat?: number | null;
+  lng?: number | null;
 };
 
 type StoreRow = {
@@ -20,6 +22,14 @@ type StoreRow = {
   name: string;
   address: string | null;
   phone: string | null;
+  lat?: number | null;
+  lng?: number | null;
+};
+
+type StoreCoordRow = {
+  id: string;
+  lat: number | null;
+  lng: number | null;
 };
 
 type Row = {
@@ -46,12 +56,16 @@ const toStore = (row: StoreRow): Store => ({
   name: row.name,
   address: row.address,
   phone: row.phone,
+  lat: row.lat ?? null,
+  lng: row.lng ?? null,
 });
 
-const toDeal = (row: Row): Deal => ({
+const toDeal = (row: Row, coords?: { lat: number | null; lng: number | null }): Deal => ({
   id: String(row.id),
   storeName: row.store_name,
   storeAddress: row.store_address,
+  storeLat: coords?.lat ?? null,
+  storeLng: coords?.lng ?? null,
   sellerPhone: row.seller_phone,
   category: row.category,
   title: row.title,
@@ -68,6 +82,33 @@ const toDeal = (row: Row): Deal => ({
 function client() {
   if (!supabase) throw new Error("Supabase 환경변수가 설정되지 않았습니다.");
   return supabase;
+}
+
+async function attachStoreCoords(rows: Row[]): Promise<Deal[]> {
+  const storeIds = Array.from(
+    new Set(rows.map((r) => r.store_id).filter((id): id is string => Boolean(id)))
+  );
+
+  if (storeIds.length === 0) {
+    return rows.map((r) => toDeal(r));
+  }
+
+  const { data, error } = await client()
+    .from("stores")
+    .select("id, lat, lng")
+    .in("id", storeIds)
+    .returns<StoreCoordRow[]>();
+
+  if (error) {
+    return rows.map((r) => toDeal(r));
+  }
+
+  const coordMap = new Map<string, { lat: number | null; lng: number | null }>();
+  for (const s of data ?? []) {
+    coordMap.set(s.id, { lat: s.lat, lng: s.lng });
+  }
+
+  return rows.map((r) => toDeal(r, r.store_id ? coordMap.get(r.store_id) : undefined));
 }
 
 function getKstTodayStartIso(): string {
@@ -113,7 +154,7 @@ export async function fetchMyStore(): Promise<Store | null> {
 
   const { data, error } = await client()
     .from("stores")
-    .select("id, owner_id, name, address, phone")
+    .select("id, owner_id, name, address, phone, lat, lng")
     .eq("owner_id", user.id)
     .maybeSingle<StoreRow>();
   if (error) throw error;
@@ -140,7 +181,7 @@ export async function createMyStore(input: {
       address: input.address?.trim() || null,
       phone: input.phone?.trim() || null,
     })
-    .select("id, owner_id, name, address, phone")
+    .select("id, owner_id, name, address, phone, lat, lng")
     .single<StoreRow>();
   if (error) throw error;
   return toStore(data);
@@ -157,7 +198,7 @@ export async function fetchOpenDeals() {
     .order("created_at", { ascending: false })
     .returns<Row[]>();
   if (error) throw error;
-  return data.map(toDeal);
+  return attachStoreCoords(data);
 }
 
 /** 사장님 화면: 본인 가게의 최근 2일(48시간) 이내 등록 상품만 */
@@ -177,14 +218,16 @@ export async function fetchRecentDeals(storeId?: string) {
 
   const { data, error } = await query.returns<Row[]>();
   if (error) throw error;
-  return data.map(toDeal);
+  return attachStoreCoords(data);
 }
 
 export async function fetchDeal(id: string) {
   const { data, error } = await client().from("deals").select(COLUMNS).eq("id", id).maybeSingle<Row>();
   if (error?.code === "22P02") return null;
   if (error) throw error;
-  return data && toDeal(data);
+  if (!data) return null;
+  const [deal] = await attachStoreCoords([data]);
+  return deal;
 }
 
 export async function createDeal(
