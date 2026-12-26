@@ -4,6 +4,8 @@ export type Deal = {
   id: string;
   storeName: string;
   storeAddress?: string | null;
+  storeLat?: number | null;
+  storeLng?: number | null;
   sellerPhone?: string | null;
   category: string;
   title: string;
