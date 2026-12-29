@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "라스트콜픽",
     short_name: "라스트콜픽",
-    description: "계양구·검단신도시 마감 할인 모음",
+    description: "우리 동네 마감 할인 모음",
     lang: "ko",
     start_url: "/",
     display: "standalone",

@@ -19,7 +19,7 @@ export default async function HomePage() {
       <SponsorSlot />
       <div>
         <h1 className="text-2xl font-bold">곧 마감하는 우리 동네 할인</h1>
-        <p className="mt-1 text-sm text-muted">계양구·검단신도시 · 최신 등록순</p>
+        <p className="mt-1 text-sm text-muted">우리 동네 가게 · 최신 등록순</p>
       </div>
       {deals ? (
         <DealList deals={deals} initialNow={Date.now()} />

@@ -3,8 +3,8 @@ import Link from "next/link";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "라스트콜픽 | 계양·검단 마감 할인", template: "%s | 라스트콜픽" },
-  description: "계양구·검단신도시 카페, 베이커리, 반찬가게의 마감 할인을 모아 보여드려요.",
+  title: { default: "라스트콜픽 | 우리 동네 마감 할인", template: "%s | 라스트콜픽" },
+  description: "우리 동네 카페, 베이커리, 반찬가게의 마감 할인을 모아 보여드려요.",
   icons: { icon: "/icon-192.png", apple: "/apple-icon.png" },
   appleWebApp: { capable: true, title: "라스트콜픽" },
 };
