@@ -354,6 +354,33 @@ export async function closeDeal(id: string) {
   if (data.length === 0) throw new Error("마감 처리된 상품이 없습니다.");
 }
 
+/** 픽업 신청이 있어 삭제할 수 없을 때 */
+export class DealHasPickupsError extends Error {}
+
+export async function hasPickups(dealId: string): Promise<boolean> {
+  const { count, error } = await client()
+    .from("pickups")
+    .select("id", { count: "exact", head: true })
+    .eq("deal_id", dealId);
+  if (error) throw error;
+  if (count === null) throw new Error("픽업 신청 수를 확인하지 못했습니다.");
+  return count > 0;
+}
+
+/**
+ * 사장님 화면: 신청자가 없는 본인 가게 상품 삭제.
+ * 확인창이 떠 있는 동안 신청이 들어올 수 있어 직전에 다시 확인하고, 동시 신청은 DB 트리거가 막는다.
+ * 재등록한 상품과 사진 파일을 함께 쓸 수 있으므로 사진은 지우지 않는다.
+ */
+export async function deleteDeal(id: string, store: Store) {
+  if (await hasPickups(id)) throw new DealHasPickupsError();
+  const { data, error } = await client().from("deals").delete().eq("id", id).eq("store_id", store.id).select("id");
+  // 23503: pickups 외래키가 삭제를 막은 경우
+  if (error?.message.includes("DEAL_HAS_PICKUPS") || error?.code === "23503") throw new DealHasPickupsError();
+  if (error) throw error;
+  if (data.length === 0) throw new Error("삭제된 상품이 없습니다. deals DELETE 정책을 확인하세요.");
+}
+
 export type PickupRpcResult = {
   pickup_id: string;
   remaining_qty: number;

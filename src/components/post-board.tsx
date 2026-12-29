@@ -451,6 +451,7 @@ export function PostBoard() {
               deals={deals}
               store={store}
               onClosed={loadDealsOnly}
+              onDeleted={(id) => setDeals((prev) => prev?.filter((deal) => deal.id !== id) ?? prev)}
               onUpdated={(updated) =>
                 setDeals((prev) => prev?.map((deal) => (deal.id === updated.id ? updated : deal)) ?? prev)
               }
