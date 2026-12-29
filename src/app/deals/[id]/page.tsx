@@ -6,8 +6,10 @@ import { DealPickupButton } from "@/components/deal-pickup-button";
 import { LiveStatus } from "@/components/live-status";
 import { Notice } from "@/components/notice";
 import { Price } from "@/components/price";
+import { StoreLocationCard } from "@/components/store-location-card";
 import { formatTime } from "@/lib/deals";
 import { fetchDeal } from "@/lib/deals-api";
+import { getStoreLocation } from "@/lib/store-location";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +27,6 @@ export default async function DealPage({ params }: Props) {
   const deal = await getDeal((await params).id);
   if (!deal) notFound();
 
-  const query = encodeURIComponent(deal.storeName);
   const rows = [
     ["픽업 시간", `${formatTime(deal.pickupStart)}~${formatTime(deal.closesAt)}`],
     ["준비 수량", `${deal.quantity}개`],
@@ -59,15 +60,8 @@ export default async function DealPage({ params }: Props) {
               </div>
             ))}
           </dl>
-          <div className="space-y-2">
-            <a
-              href={`https://map.naver.com/p/search/${query}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex min-h-12 items-center justify-center rounded-lg border border-line font-semibold active:bg-paper"
-            >
-              네이버 지도에서 보기
-            </a>
+          <StoreLocationCard location={getStoreLocation(deal)} />
+          <div>
             <DealPickupButton deal={deal} />
           </div>
         </div>

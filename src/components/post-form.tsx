@@ -15,9 +15,6 @@ function toInput(form: FormData) {
   const text = (name: string) => String(form.get(name) ?? "").trim();
   const now = Date.now();
   return {
-    storeName: text("storeName"),
-    storeAddress: text("storeAddress") || null,
-    sellerPhone: text("sellerPhone") || null,
     category: text("category"),
     title: text("title"),
     description: text("description"),
@@ -30,7 +27,7 @@ function toInput(form: FormData) {
 }
 
 function validate(input: ReturnType<typeof toInput>) {
-  if (!input.storeName || !input.title) return "매장명과 품목명을 입력해주세요.";
+  if (!input.title) return "품목명을 입력해주세요.";
   if (input.salePrice >= input.originalPrice) return "마감가는 원가보다 낮아야 해요.";
   if (Date.parse(input.pickupStart) >= Date.parse(input.closesAt)) {
     return "마감 시각은 픽업 시작보다 늦어야 해요. 자정을 넘기는 시간은 등록할 수 없어요.";
@@ -92,7 +89,7 @@ export function PostForm({
 
     setBusy("submit");
     try {
-      await createDeal(input, photo?.blob ?? null, store.id);
+      await createDeal(input, photo?.blob ?? null, store);
       form.reset();
       setPhoto(null);
       setMessage("등록했어요. 입주민 화면에 바로 보여요.");
@@ -129,31 +126,6 @@ export function PostForm({
         )}
       </fieldset>
 
-      <Field
-        key={`name-${store.id}`}
-        label="매장명"
-        name="storeName"
-        required
-        maxLength={40}
-        defaultValue={store.name}
-      />
-      <Field
-        key={`addr-${store.id}`}
-        label="매장 위치 (선택)"
-        name="storeAddress"
-        placeholder="예: 파라곤센트럴파크 상가 1층"
-        maxLength={80}
-        defaultValue={store.address ?? ""}
-      />
-      <Field
-        key={`phone-${store.id}`}
-        label="사장님 연락처 (선택)"
-        name="sellerPhone"
-        type="tel"
-        placeholder="예: 010-1234-5678"
-        maxLength={30}
-        defaultValue={store.phone ?? ""}
-      />
       <label className="block text-sm font-semibold">
         카테고리
         <select name="category" className={inputClass}>

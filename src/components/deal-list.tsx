@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { formatTime, getStatus, type Deal } from "@/lib/deals";
+import { fullAddress, getStoreLocation } from "@/lib/store-location";
 import { useNow } from "@/lib/use-now";
 import { Notice } from "./notice";
 import { PickupModal } from "./pickup-modal";
@@ -30,7 +31,8 @@ export function DealList({ deals, initialNow }: { deals: Deal[]; initialNow: num
     );
   }, [items, query]);
 
-  if (items.length === 0) {
+  // 마지막 상품이 품절돼도 신청 완료 화면은 닫힐 때까지 남긴다.
+  if (items.length === 0 && !selectedDeal) {
     return <p className="py-12 text-center text-muted">지금 등록된 마감 상품이 없어요.</p>;
   }
 
@@ -62,12 +64,13 @@ export function DealList({ deals, initialNow }: { deals: Deal[]; initialNow: num
 
       {filteredItems.length === 0 ? (
         <p className="rounded-xl border border-line bg-white py-12 text-center text-sm text-muted">
-          &ldquo;{query.trim()}&rdquo;에 해당하는 마감 상품이 없어요.
+          {items.length === 0 ? "지금 등록된 마감 상품이 없어요." : `“${query.trim()}”에 해당하는 마감 상품이 없어요.`}
         </p>
       ) : (
         <ul className="space-y-4">
           {filteredItems.map((deal) => {
             const status = getStatus(deal, now);
+            const address = fullAddress(getStoreLocation(deal));
             const canPickup = status.state !== "closed" && deal.quantity > 0;
 
             return (
@@ -89,6 +92,7 @@ export function DealList({ deals, initialNow }: { deals: Deal[]; initialNow: num
                     <div>
                       <h2 className="text-lg font-bold leading-snug">{deal.title}</h2>
                       <p className="mt-1 text-sm">{deal.storeName}</p>
+                      {address && <p className="mt-0.5 text-sm text-muted">{address}</p>}
                     </div>
                     <Price deal={deal} />
                     <p className="text-sm tabular-nums text-muted">
@@ -127,9 +131,6 @@ export function DealList({ deals, initialNow }: { deals: Deal[]; initialNow: num
                         ...d,
                         quantity: res.remaining_qty,
                         isClosed: res.is_closed,
-                        storeName: res.store_name ?? d.storeName,
-                        storeAddress: res.store_address ?? d.storeAddress,
-                        sellerPhone: res.seller_phone ?? d.sellerPhone,
                       }
                     : d,
                 )

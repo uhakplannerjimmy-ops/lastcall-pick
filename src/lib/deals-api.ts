@@ -1,9 +1,12 @@
 import type { Deal } from "./deals";
+import { fullAddress } from "./store-location";
 import { supabase } from "./supabase";
 
 const BUCKET = "deal-images";
 const COLUMNS =
   "id, store_id, store_name, store_address, seller_phone, category, title, description, original_price, sale_price, quantity, pickup_start, closes_at, image_url, is_closed";
+const LOCATION_COLUMNS = "store_address_detail, store_lat, store_lng";
+const STORE_COLUMNS = "id, owner_id, name, address, phone, lat, lng";
 const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
 
 export type Store = {
@@ -11,6 +14,7 @@ export type Store = {
   ownerId: string;
   name: string;
   address: string | null;
+  addressDetail: string | null;
   phone: string | null;
   lat?: number | null;
   lng?: number | null;
@@ -21,15 +25,10 @@ type StoreRow = {
   owner_id: string;
   name: string;
   address: string | null;
+  address_detail?: string | null;
   phone: string | null;
   lat?: number | null;
   lng?: number | null;
-};
-
-type StoreCoordRow = {
-  id: string;
-  lat: number | null;
-  lng: number | null;
 };
 
 type Row = {
@@ -37,6 +36,9 @@ type Row = {
   store_id: string | null;
   store_name: string;
   store_address: string | null;
+  store_address_detail?: string | null;
+  store_lat?: number | null;
+  store_lng?: number | null;
   seller_phone: string | null;
   category: string;
   title: string;
@@ -55,17 +57,19 @@ const toStore = (row: StoreRow): Store => ({
   ownerId: row.owner_id,
   name: row.name,
   address: row.address,
+  addressDetail: row.address_detail ?? null,
   phone: row.phone,
   lat: row.lat ?? null,
   lng: row.lng ?? null,
 });
 
-const toDeal = (row: Row, coords?: { lat: number | null; lng: number | null }): Deal => ({
+const toDeal = (row: Row): Deal => ({
   id: String(row.id),
   storeName: row.store_name,
   storeAddress: row.store_address,
-  storeLat: coords?.lat ?? null,
-  storeLng: coords?.lng ?? null,
+  storeAddressDetail: row.store_address_detail ?? null,
+  storeLat: row.store_lat ?? null,
+  storeLng: row.store_lng ?? null,
   sellerPhone: row.seller_phone,
   category: row.category,
   title: row.title,
@@ -84,32 +88,35 @@ function client() {
   return supabase;
 }
 
-async function attachStoreCoords(rows: Row[]): Promise<Deal[]> {
-  const storeIds = Array.from(
-    new Set(rows.map((r) => r.store_id).filter((id): id is string => Boolean(id)))
-  );
-
-  if (storeIds.length === 0) {
-    return rows.map((r) => toDeal(r));
-  }
-
-  const { data, error } = await client()
-    .from("stores")
-    .select("id, lat, lng")
-    .in("id", storeIds)
-    .returns<StoreCoordRow[]>();
-
-  if (error) {
-    return rows.map((r) => toDeal(r));
-  }
-
-  const coordMap = new Map<string, { lat: number | null; lng: number | null }>();
-  for (const s of data ?? []) {
-    coordMap.set(s.id, { lat: s.lat, lng: s.lng });
-  }
-
-  return rows.map((r) => toDeal(r, r.store_id ? coordMap.get(r.store_id) : undefined));
+/**
+ * supabase/store-location.sql을 아직 실행하지 않은 DB에서도 동작하도록,
+ * 위치 컬럼이 없다는 오류일 때만 기존 컬럼으로 한 번 더 요청한다.
+ */
+async function withLocationColumns<T extends { error: { code?: string } | null }>(
+  request: (hasLocation: boolean) => PromiseLike<T>,
+): Promise<T> {
+  const result = await request(true);
+  const missing = result.error?.code === "42703" || result.error?.code === "PGRST204";
+  return missing ? request(false) : result;
 }
+
+const dealColumns = (hasLocation: boolean) => (hasLocation ? `${COLUMNS}, ${LOCATION_COLUMNS}` : COLUMNS);
+const storeColumns = (hasLocation: boolean) => (hasLocation ? `${STORE_COLUMNS}, address_detail` : STORE_COLUMNS);
+
+/** 상품에 저장할 매장 정보. 항상 가게 정보에서만 만든다. */
+const storeSnapshot = (store: Store, hasLocation: boolean) => ({
+  store_id: store.id,
+  store_name: store.name,
+  seller_phone: store.phone,
+  ...(hasLocation
+    ? {
+        store_address: store.address,
+        store_address_detail: store.addressDetail,
+        store_lat: store.lat ?? null,
+        store_lng: store.lng ?? null,
+      }
+    : { store_address: fullAddress({ address: store.address, detail: store.addressDetail }) }),
+});
 
 function getKstTodayStartIso(): string {
   const kstOffsetMs = 9 * 60 * 60 * 1000;
@@ -152,89 +159,119 @@ export async function fetchMyStore(): Promise<Store | null> {
   if (authError) throw authError;
   if (!user) return null;
 
-  const { data, error } = await client()
-    .from("stores")
-    .select("id, owner_id, name, address, phone, lat, lng")
-    .eq("owner_id", user.id)
-    .maybeSingle<StoreRow>();
+  const { data, error } = await withLocationColumns((hasLocation) =>
+    client().from("stores").select(storeColumns(hasLocation)).eq("owner_id", user.id).maybeSingle<StoreRow>(),
+  );
   if (error) throw error;
   return data ? toStore(data) : null;
 }
 
-/** 사장님 화면: 최초 1회 본인 가게 등록 */
-export async function createMyStore(input: {
+export type StoreInput = {
   name: string;
-  address?: string | null;
-  phone?: string | null;
-}): Promise<Store> {
+  address: string;
+  addressDetail: string;
+  phone: string;
+  lat: number | null;
+  lng: number | null;
+};
+
+/** 사장님 화면: 본인 가게 등록(storeId 없음) 또는 수정 */
+export async function saveMyStore(input: StoreInput, storeId?: string): Promise<Store> {
   const {
     data: { user },
     error: authError,
   } = await client().auth.getUser();
   if (authError || !user) throw new Error("로그인이 필요합니다.");
 
-  const { data, error } = await client()
-    .from("stores")
-    .insert({
-      owner_id: user.id,
+  const address = input.address.trim() || null;
+  const detail = input.addressDetail.trim() || null;
+  const { data, error } = await withLocationColumns((hasLocation) => {
+    const values = {
       name: input.name.trim(),
-      address: input.address?.trim() || null,
-      phone: input.phone?.trim() || null,
-    })
-    .select("id, owner_id, name, address, phone, lat, lng")
-    .single<StoreRow>();
+      phone: input.phone.trim() || null,
+      lat: input.lat,
+      lng: input.lng,
+      ...(hasLocation ? { address, address_detail: detail } : { address: fullAddress({ address, detail }) }),
+    };
+    const stores = client().from("stores");
+    const query = storeId
+      ? stores.update(values).eq("id", storeId).eq("owner_id", user.id)
+      : stores.insert({ ...values, owner_id: user.id });
+    return query.select(storeColumns(hasLocation)).single<StoreRow>();
+  });
   if (error) throw error;
   return toStore(data);
 }
 
 /** 입주민 화면: 마감 처리되지 않은 오늘 등록 상품을 최신순으로 */
 export async function fetchOpenDeals() {
-  const { data, error } = await client()
-    .from("deals")
-    .select(COLUMNS)
-    .eq("is_closed", false)
-    .gt("quantity", 0)
-    .gte("created_at", getKstTodayStartIso())
-    .order("created_at", { ascending: false })
-    .returns<Row[]>();
+  const { data, error } = await withLocationColumns((hasLocation) =>
+    client()
+      .from("deals")
+      .select(dealColumns(hasLocation))
+      .eq("is_closed", false)
+      .gt("quantity", 0)
+      .gte("created_at", getKstTodayStartIso())
+      .order("created_at", { ascending: false })
+      .returns<Row[]>(),
+  );
   if (error) throw error;
-  return attachStoreCoords(data);
+  return data.map(toDeal);
 }
 
 /** 사장님 화면: 본인 가게의 최근 2일(48시간) 이내 등록 상품만 */
-export async function fetchRecentDeals(storeId?: string) {
+export async function fetchRecentDeals(storeId: string) {
   const twoDaysAgoIso = new Date(Date.now() - TWO_DAYS_MS).toISOString();
-
-  let query = client()
-    .from("deals")
-    .select(COLUMNS)
-    .gte("created_at", twoDaysAgoIso)
-    .order("created_at", { ascending: false })
-    .limit(50);
-
-  if (storeId) {
-    query = query.eq("store_id", storeId);
-  }
-
-  const { data, error } = await query.returns<Row[]>();
+  const { data, error } = await withLocationColumns((hasLocation) =>
+    client()
+      .from("deals")
+      .select(dealColumns(hasLocation))
+      .eq("store_id", storeId)
+      .gte("created_at", twoDaysAgoIso)
+      .order("created_at", { ascending: false })
+      .limit(50)
+      .returns<Row[]>(),
+  );
   if (error) throw error;
-  return attachStoreCoords(data);
+  return data.map(toDeal);
 }
 
 export async function fetchDeal(id: string) {
-  const { data, error } = await client().from("deals").select(COLUMNS).eq("id", id).maybeSingle<Row>();
+  const { data, error } = await withLocationColumns((hasLocation) =>
+    client().from("deals").select(dealColumns(hasLocation)).eq("id", id).maybeSingle<Row>(),
+  );
   if (error?.code === "22P02") return null;
   if (error) throw error;
-  if (!data) return null;
-  const [deal] = await attachStoreCoords([data]);
-  return deal;
+  return data ? toDeal(data) : null;
 }
 
-export async function createDeal(
-  deal: Omit<Deal, "id" | "imageUrl" | "isClosed">,
-  photo: Blob | null,
-  storeId?: string
-) {
+export type DealInput = Pick<
+  Deal,
+  "category" | "title" | "description" | "originalPrice" | "salePrice" | "quantity" | "pickupStart" | "closesAt"
+>;
+
+async function insertDeal(deal: DealInput, imageUrl: string | null, store: Store) {
+  const { error } = await withLocationColumns((hasLocation) =>
+    client()
+      .from("deals")
+      .insert({
+        ...storeSnapshot(store, hasLocation),
+        category: deal.category,
+        title: deal.title,
+        description: deal.description,
+        original_price: deal.originalPrice,
+        sale_price: deal.salePrice,
+        quantity: deal.quantity,
+        pickup_start: deal.pickupStart,
+        closes_at: deal.closesAt,
+        image_url: imageUrl,
+        is_closed: false,
+      }),
+  );
+  if (error) throw error;
+}
+
+export async function createDeal(deal: DealInput, photo: Blob | null, store: Store) {
   let imageUrl: string | null = null;
   if (photo) {
     const bucket = client().storage.from(BUCKET);
@@ -244,27 +281,11 @@ export async function createDeal(
     imageUrl = bucket.getPublicUrl(path).data.publicUrl;
   }
 
-  const { error } = await client().from("deals").insert({
-    store_id: storeId ?? null,
-    store_name: deal.storeName,
-    store_address: deal.storeAddress ?? null,
-    seller_phone: deal.sellerPhone ?? null,
-    category: deal.category,
-    title: deal.title,
-    description: deal.description,
-    original_price: deal.originalPrice,
-    sale_price: deal.salePrice,
-    quantity: deal.quantity,
-    pickup_start: deal.pickupStart,
-    closes_at: deal.closesAt,
-    image_url: imageUrl,
-    is_closed: false,
-  });
-  if (error) throw error;
+  await insertDeal(deal, imageUrl, store);
 }
 
-/** 사장님 화면: 기존 상품(사진 포함)을 오늘 같은 픽업/마감 시간대로 재등록 */
-export async function repostDeal(deal: Deal, storeId: string) {
+/** 사장님 화면: 기존 상품(사진 포함)을 오늘 같은 픽업/마감 시간대로 재등록. 매장 정보는 현재 가게 정보를 쓴다. */
+export async function repostDeal(deal: Deal, store: Store) {
   const now = Date.now();
   const pickupStart = toTodayWithSameClock(deal.pickupStart, now);
   const closesAt = toTodayWithSameClock(deal.closesAt, now);
@@ -273,23 +294,7 @@ export async function repostDeal(deal: Deal, storeId: string) {
     throw new Error("오늘 기준 마감 시각이 이미 지났어요. 상단 폼에서 시간을 바꿔 새로 등록해 주세요.");
   }
 
-  const { error } = await client().from("deals").insert({
-    store_id: storeId,
-    store_name: deal.storeName,
-    store_address: deal.storeAddress ?? null,
-    seller_phone: deal.sellerPhone ?? null,
-    category: deal.category,
-    title: deal.title,
-    description: deal.description,
-    original_price: deal.originalPrice,
-    sale_price: deal.salePrice,
-    quantity: deal.quantity,
-    pickup_start: pickupStart,
-    closes_at: closesAt,
-    image_url: deal.imageUrl,
-    is_closed: false,
-  });
-  if (error) throw error;
+  await insertDeal({ ...deal, pickupStart, closesAt }, deal.imageUrl, store);
 }
 
 export async function closeDeal(id: string) {

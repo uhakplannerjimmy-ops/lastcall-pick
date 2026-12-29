@@ -2,15 +2,15 @@
 
 import { useState } from "react";
 import { formatTime, formatWon, type Deal } from "@/lib/deals";
-import { closeDeal, fetchPickupsByDeal, repostDeal, type PickupRow } from "@/lib/deals-api";
+import { closeDeal, fetchPickupsByDeal, repostDeal, type PickupRow, type Store } from "@/lib/deals-api";
 
 export function PostedDeals({
   deals,
-  storeId,
+  store,
   onClosed,
 }: {
   deals: Deal[];
-  storeId: string;
+  store: Store;
   onClosed: () => Promise<void>;
 }) {
   const [closingId, setClosingId] = useState<string | null>(null);
@@ -46,7 +46,7 @@ export function PostedDeals({
     setError("");
     setRepostingId(deal.id);
     try {
-      await repostDeal(deal, storeId);
+      await repostDeal(deal, store);
       await onClosed();
     } catch (cause) {
       console.error("재등록 실패", cause);

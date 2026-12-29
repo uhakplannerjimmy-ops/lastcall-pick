@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { createPickupAndClose, type PickupRpcResult } from "@/lib/deals-api";
 import { formatTime, type Deal } from "@/lib/deals";
+import { getStoreLocation } from "@/lib/store-location";
+import { StoreLocationCard } from "./store-location-card";
 
 export function PickupModal({
   deal,
@@ -65,7 +67,7 @@ export function PickupModal({
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+      <div className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
         {done ? (
           <div className="space-y-4">
             <div className="space-y-1">
@@ -78,11 +80,7 @@ export function PickupModal({
 
             <div className="space-y-2 rounded-xl border border-line bg-paper p-4 text-sm">
               <p>
-                <span className="text-muted">가게 이름:</span> <strong>{done.store_name || deal.storeName}</strong>
-              </p>
-              <p>
-                <span className="text-muted">가게 위치:</span>{" "}
-                <strong>{done.store_address || deal.storeAddress || "매장 문의"}</strong>
+                <span className="text-muted">가게 이름:</span> <strong>{deal.storeName}</strong>
               </p>
               <p>
                 <span className="text-muted">픽업 시간:</span>{" "}
@@ -101,15 +99,19 @@ export function PickupModal({
                   <span className="text-muted">도착 예정:</span> <strong>{done.etaText}</strong>
                 </p>
               ) : null}
-              {(done.seller_phone || deal.sellerPhone) && (
+              {(deal.sellerPhone || done.seller_phone) && (
                 <p>
                   <span className="text-muted">사장님 연락처:</span>{" "}
-                  <a href={`tel:${done.seller_phone || deal.sellerPhone}`} className="font-bold underline">
-                    {done.seller_phone || deal.sellerPhone}
+                  <a href={`tel:${deal.sellerPhone || done.seller_phone}`} className="font-bold underline">
+                    {deal.sellerPhone || done.seller_phone}
                   </a>
                 </p>
               )}
             </div>
+
+            <StoreLocationCard
+              location={getStoreLocation({ ...deal, storeAddress: deal.storeAddress || done.store_address })}
+            />
 
             <button
               type="button"
