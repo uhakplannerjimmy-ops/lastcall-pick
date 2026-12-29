@@ -1,17 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatTime, formatWon, type Deal } from "@/lib/deals";
 import { closeDeal, fetchPickupsByDeal, repostDeal, type PickupRow, type Store } from "@/lib/deals-api";
+import { PostForm } from "./post-form";
 
 export function PostedDeals({
   deals,
   store,
   onClosed,
+  onUpdated,
 }: {
   deals: Deal[];
   store: Store;
   onClosed: () => Promise<void>;
+  onUpdated: (deal: Deal) => void;
 }) {
   const [closingId, setClosingId] = useState<string | null>(null);
   const [repostingId, setRepostingId] = useState<string | null>(null);
@@ -19,6 +22,22 @@ export function PostedDeals({
   const [pickupsByDeal, setPickupsByDeal] = useState<Record<string, PickupRow[]>>({});
   const [loadingDealId, setLoadingDealId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [toast, setToast] = useState("");
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(""), 4000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  function handleUpdated(deal: Deal) {
+    onUpdated(deal);
+    setEditingId(null);
+    setToast(
+      deal.isClosed ? "수정했어요. 마감된 상품이라 재등록해야 손님에게 보여요." : "수정 내용을 저장했어요.",
+    );
+  }
 
   async function handleClose(deal: Deal) {
     if (!confirm(`'${deal.title}'을(를) 마감할까요?\n입주민 화면에서 바로 내려가요.`)) return;
@@ -114,6 +133,17 @@ export function PostedDeals({
                 <div className="flex shrink-0 flex-col gap-1.5">
                   <button
                     type="button"
+                    aria-expanded={editingId === deal.id}
+                    onClick={() => {
+                      setToast("");
+                      setEditingId(editingId === deal.id ? null : deal.id);
+                    }}
+                    className="min-h-9 rounded-lg border border-line px-2.5 text-xs font-semibold text-ink active:bg-paper"
+                  >
+                    {editingId === deal.id ? "수정 닫기" : "수정"}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleTogglePickups(deal.id)}
                     className="min-h-9 rounded-lg border border-line px-2.5 text-xs font-semibold text-ink active:bg-paper"
                   >
@@ -141,6 +171,12 @@ export function PostedDeals({
                 </div>
               </div>
 
+              {editingId === deal.id && (
+                <div className="mt-3 border-t border-line pt-4">
+                  <PostForm deal={deal} store={store} onUpdated={handleUpdated} onCancel={() => setEditingId(null)} />
+                </div>
+              )}
+
               {isOpen && (
                 <div className="mt-3 rounded-lg bg-paper p-3 text-xs">
                   {loadingDealId === deal.id ? (
@@ -166,6 +202,11 @@ export function PostedDeals({
           );
         })}
       </ul>
+      <div role="status" className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
+        {toast && (
+          <p className="max-w-md rounded-xl bg-ink px-4 py-3 text-sm font-semibold text-white shadow-lg">{toast}</p>
+        )}
+      </div>
     </>
   );
 }

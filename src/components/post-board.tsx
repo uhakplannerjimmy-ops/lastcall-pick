@@ -446,7 +446,16 @@ export function PostBoard() {
             </div>
           )}
           {!deals && !failed && <p className="mt-3 text-sm text-muted">불러오는 중…</p>}
-          {deals && <PostedDeals deals={deals} store={store} onClosed={loadDealsOnly} />}
+          {deals && (
+            <PostedDeals
+              deals={deals}
+              store={store}
+              onClosed={loadDealsOnly}
+              onUpdated={(updated) =>
+                setDeals((prev) => prev?.map((deal) => (deal.id === updated.id ? updated : deal)) ?? prev)
+              }
+            />
+          )}
         </section>
       </div>
     </>

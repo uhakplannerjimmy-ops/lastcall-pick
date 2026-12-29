@@ -271,16 +271,16 @@ async function insertDeal(deal: DealInput, imageUrl: string | null, store: Store
   if (error) throw error;
 }
 
-export async function createDeal(deal: DealInput, photo: Blob | null, store: Store) {
-  let imageUrl: string | null = null;
-  if (photo) {
-    const bucket = client().storage.from(BUCKET);
-    const path = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`;
-    const { error } = await bucket.upload(path, photo, { contentType: "image/jpeg" });
-    if (error) throw error;
-    imageUrl = bucket.getPublicUrl(path).data.publicUrl;
-  }
+async function uploadPhoto(photo: Blob) {
+  const bucket = client().storage.from(BUCKET);
+  const path = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`;
+  const { error } = await bucket.upload(path, photo, { contentType: "image/jpeg" });
+  if (error) throw error;
+  return bucket.getPublicUrl(path).data.publicUrl;
+}
 
+export async function createDeal(deal: DealInput, photo: Blob | null, store: Store) {
+  const imageUrl = photo ? await uploadPhoto(photo) : null;
   await insertDeal(deal, imageUrl, store);
 }
 
@@ -295,6 +295,57 @@ export async function repostDeal(deal: Deal, store: Store) {
   }
 
   await insertDeal({ ...deal, pickupStart, closesAt }, deal.imageUrl, store);
+}
+
+/** 수정하는 동안 픽업 신청이 들어와 남은 수량이 달라졌을 때 */
+export class QuantityChangedError extends Error {
+  constructor(readonly quantity: number) {
+    super("남은 수량이 바뀌었습니다.");
+  }
+}
+
+/**
+ * 사장님 화면: 본인 가게 상품 수정. 새 사진이 없으면 기존 사진을 유지한다.
+ * 수량은 픽업 신청으로 줄어드는 값이라, 직접 바꿨을 때만 baseQuantity에서 변하지 않았는지 확인하고 저장한다.
+ */
+export async function updateDeal(
+  id: string,
+  input: DealInput,
+  photo: Blob | null,
+  store: Store,
+  baseQuantity: number,
+): Promise<Deal> {
+  const quantityEdited = input.quantity !== baseQuantity;
+  const imageUrl = photo ? await uploadPhoto(photo) : null;
+
+  const { data, error } = await withLocationColumns((hasLocation) => {
+    const query = client()
+      .from("deals")
+      .update({
+        category: input.category,
+        title: input.title,
+        description: input.description,
+        original_price: input.originalPrice,
+        sale_price: input.salePrice,
+        pickup_start: input.pickupStart,
+        closes_at: input.closesAt,
+        ...(quantityEdited && { quantity: input.quantity }),
+        ...(imageUrl && { image_url: imageUrl }),
+      })
+      .eq("id", id)
+      .eq("store_id", store.id);
+    return (quantityEdited ? query.eq("quantity", baseQuantity) : query)
+      .select(dealColumns(hasLocation))
+      .maybeSingle<Row>();
+  });
+  if (error) throw error;
+  if (data) return toDeal(data);
+
+  const current = await fetchDeal(id);
+  if (quantityEdited && current && current.quantity !== baseQuantity) {
+    throw new QuantityChangedError(current.quantity);
+  }
+  throw new Error("수정된 상품이 없습니다. 본인 가게 상품인지와 deals UPDATE 정책을 확인하세요.");
 }
 
 export async function closeDeal(id: string) {
