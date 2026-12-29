@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatTime, formatWon, type Deal } from "@/lib/deals";
+import { formatTime, formatWon, getStatus, type Deal } from "@/lib/deals";
 import {
   closeDeal,
   DealHasPickupsError,
@@ -12,6 +12,7 @@ import {
   type PickupRow,
   type Store,
 } from "@/lib/deals-api";
+import { useNow } from "@/lib/use-now";
 import { PostForm } from "./post-form";
 
 export function PostedDeals({
@@ -33,9 +34,11 @@ export function PostedDeals({
   const [pickupsByDeal, setPickupsByDeal] = useState<Record<string, PickupRow[]>>({});
   const [loadingDealId, setLoadingDealId] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // 수정 중 마감 시각이 지나 섹션이 바뀌면 입력이 사라지므로, 수정을 시작한 섹션을 기억한다.
+  const [editing, setEditing] = useState<{ id: string; ended: boolean } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
+  const now = useNow(Date.now());
 
   useEffect(() => {
     if (!toast) return;
@@ -45,7 +48,7 @@ export function PostedDeals({
 
   function handleUpdated(deal: Deal) {
     onUpdated(deal);
-    setEditingId(null);
+    setEditing(null);
     setToast(
       deal.isClosed ? "수정했어요. 마감된 상품이라 재등록해야 손님에게 보여요." : "수정 내용을 저장했어요.",
     );
@@ -132,6 +135,136 @@ export function PostedDeals({
     }
   }
 
+  // 손님 화면과 같은 기준: 마감 처리, 수량 소진, 마감 시각 경과를 모두 마감으로 본다.
+  const isEnded = (deal: Deal) =>
+    editing?.id === deal.id ? editing.ended : getStatus(deal, now).state === "closed";
+  const selling = deals.filter((deal) => !isEnded(deal));
+  const closed = deals.filter(isEnded);
+
+  const renderDeal = (deal: Deal, ended: boolean) => {
+    const isEditing = editing?.id === deal.id;
+    const isOpen = openDealId === deal.id;
+    const rows = pickupsByDeal[deal.id] ?? [];
+
+    return (
+      <li
+        key={deal.id}
+        className={`rounded-xl border border-line p-3 ${ended ? "bg-line/60" : "bg-white shadow-sm"}`}
+      >
+        <div className={`flex items-center gap-3 ${ended ? "opacity-60" : ""}`}>
+          {deal.imageUrl && (
+            <img
+              src={deal.imageUrl}
+              alt=""
+              loading="lazy"
+              className={`size-16 shrink-0 rounded-lg bg-line object-cover ${ended ? "grayscale" : ""}`}
+            />
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="min-w-0 truncate text-xs text-muted">{deal.storeName}</p>
+              <span
+                className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold ${ended ? "bg-muted text-white" : "bg-brand text-white"}`}
+              >
+                {ended ? "마감됨" : "판매 중"}
+              </span>
+            </div>
+            <p className="font-semibold leading-snug">{deal.title}</p>
+            <p className="mt-0.5 text-xs tabular-nums text-muted">
+              {formatWon(deal.salePrice)} · {deal.quantity}개 · {formatTime(deal.closesAt)} 마감
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 grid grid-cols-4 gap-1.5">
+          <button
+            type="button"
+            aria-expanded={isEditing}
+            onClick={() => {
+              setToast("");
+              setEditing(isEditing ? null : { id: deal.id, ended });
+            }}
+            className="min-h-9 rounded-lg border border-line bg-white px-1 text-xs font-semibold text-ink active:bg-paper"
+          >
+            {isEditing ? "수정 닫기" : "수정"}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleTogglePickups(deal.id)}
+            className="min-h-9 rounded-lg border border-line bg-white px-1 text-xs font-semibold text-ink active:bg-paper"
+          >
+            {isOpen ? "목록 닫기" : "신청자"}
+          </button>
+          {ended ? (
+            <button
+              type="button"
+              disabled={repostingId !== null}
+              onClick={() => handleRepost(deal)}
+              className="min-h-9 rounded-lg border border-brand bg-brand-soft px-1 text-xs font-semibold text-brand active:bg-brand active:text-white disabled:opacity-50"
+            >
+              {repostingId === deal.id ? "등록 중…" : "재등록"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={closingId !== null}
+              onClick={() => handleClose(deal)}
+              className="min-h-9 rounded-lg border border-brand bg-white px-1 text-xs font-semibold text-brand active:bg-brand-soft disabled:opacity-50"
+            >
+              {closingId === deal.id ? "처리 중…" : "마감 완료"}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={deletingId !== null}
+            onClick={() => handleDelete(deal)}
+            className="min-h-9 rounded-lg border border-line bg-white px-1 text-xs font-semibold text-urgent active:bg-paper disabled:opacity-50"
+          >
+            {deletingId === deal.id ? "처리 중…" : "삭제"}
+          </button>
+        </div>
+
+        {ended && !deal.isClosed && (
+          <button
+            type="button"
+            disabled={closingId !== null}
+            onClick={() => handleClose(deal)}
+            className="mt-1 min-h-9 text-xs text-muted underline disabled:opacity-50"
+          >
+            {closingId === deal.id ? "처리 중…" : "손님 화면에서 내리기"}
+          </button>
+        )}
+
+        {isEditing && (
+          <div className="mt-3 border-t border-line pt-4">
+            <PostForm deal={deal} store={store} onUpdated={handleUpdated} onCancel={() => setEditing(null)} />
+          </div>
+        )}
+
+        {isOpen && (
+          <div className="mt-3 rounded-lg border border-line bg-paper p-3 text-xs">
+            {loadingDealId === deal.id ? (
+              <p className="text-muted">불러오는 중…</p>
+            ) : rows.length === 0 ? (
+              <p className="text-muted">아직 픽업 신청이 없어요.</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {rows.map((r) => (
+                  <li key={r.id} className="flex items-center justify-between gap-2">
+                    <span className="font-medium tabular-nums">
+                      {r.buyer_phone} · {r.qty}개
+                      {r.eta_text ? ` (${r.eta_text})` : ""}
+                    </span>
+                    <span className="tabular-nums text-muted">{formatTime(r.created_at)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </li>
+    );
+  };
+
   return (
     <>
       {error && (
@@ -139,110 +272,30 @@ export function PostedDeals({
           {error}
         </p>
       )}
-      {deals.length === 0 && <p className="mt-3 text-sm text-muted">최근 2일간 등록된 상품이 없어요.</p>}
-      <ul className="mt-3 divide-y divide-line rounded-xl border border-line bg-white empty:hidden">
-        {deals.map((deal) => {
-          const isOpen = openDealId === deal.id;
-          const rows = pickupsByDeal[deal.id] ?? [];
-
-          return (
-            <li key={deal.id} className="p-3">
-              <div className="flex items-center gap-3">
-                {deal.imageUrl && (
-                  <img
-                    src={deal.imageUrl}
-                    alt=""
-                    loading="lazy"
-                    className="size-16 shrink-0 rounded-lg bg-line object-cover"
-                  />
-                )}
-                <div className={`min-w-0 flex-1 ${deal.isClosed ? "opacity-60" : ""}`}>
-                  <p className="text-xs text-muted">{deal.storeName}</p>
-                  <p className="font-semibold leading-snug">{deal.title}</p>
-                  <p className="mt-0.5 text-xs tabular-nums text-muted">
-                    {formatWon(deal.salePrice)} · {deal.quantity}개 · {formatTime(deal.closesAt)} 마감
-                  </p>
-                </div>
-              </div>
-              <div className="mt-3 grid grid-cols-4 gap-1.5">
-                <button
-                  type="button"
-                  aria-expanded={editingId === deal.id}
-                  onClick={() => {
-                    setToast("");
-                    setEditingId(editingId === deal.id ? null : deal.id);
-                  }}
-                  className="min-h-9 rounded-lg border border-line px-1 text-xs font-semibold text-ink active:bg-paper"
-                >
-                  {editingId === deal.id ? "수정 닫기" : "수정"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleTogglePickups(deal.id)}
-                  className="min-h-9 rounded-lg border border-line px-1 text-xs font-semibold text-ink active:bg-paper"
-                >
-                  {isOpen ? "목록 닫기" : "신청자"}
-                </button>
-                {deal.isClosed ? (
-                  <button
-                    type="button"
-                    disabled={repostingId !== null}
-                    onClick={() => handleRepost(deal)}
-                    className="min-h-9 rounded-lg border border-brand bg-brand-soft px-1 text-xs font-semibold text-brand active:bg-brand active:text-white disabled:opacity-50"
-                  >
-                    {repostingId === deal.id ? "등록 중…" : "재등록"}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={closingId !== null}
-                    onClick={() => handleClose(deal)}
-                    className="min-h-9 rounded-lg border border-brand px-1 text-xs font-semibold text-brand active:bg-brand-soft disabled:opacity-50"
-                  >
-                    {closingId === deal.id ? "처리 중…" : "마감 완료"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={deletingId !== null}
-                  onClick={() => handleDelete(deal)}
-                  className="min-h-9 rounded-lg border border-line px-1 text-xs font-semibold text-urgent active:bg-paper disabled:opacity-50"
-                >
-                  {deletingId === deal.id ? "처리 중…" : "삭제"}
-                </button>
-              </div>
-
-              {editingId === deal.id && (
-                <div className="mt-3 border-t border-line pt-4">
-                  <PostForm deal={deal} store={store} onUpdated={handleUpdated} onCancel={() => setEditingId(null)} />
-                </div>
-              )}
-
-              {isOpen && (
-                <div className="mt-3 rounded-lg bg-paper p-3 text-xs">
-                  {loadingDealId === deal.id ? (
-                    <p className="text-muted">불러오는 중…</p>
-                  ) : rows.length === 0 ? (
-                    <p className="text-muted">아직 픽업 신청이 없어요.</p>
-                  ) : (
-                    <ul className="space-y-1.5">
-                      {rows.map((r) => (
-                        <li key={r.id} className="flex items-center justify-between gap-2">
-                          <span className="font-medium tabular-nums">
-                            {r.buyer_phone} · {r.qty}개
-                            {r.eta_text ? ` (${r.eta_text})` : ""}
-                          </span>
-                          <span className="tabular-nums text-muted">{formatTime(r.created_at)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      {deals.length === 0 ? (
+        <p className="mt-3 text-sm text-muted">최근 2일간 등록된 상품이 없어요.</p>
+      ) : (
+        <div className="mt-4 space-y-8">
+          <section aria-labelledby="selling-deals">
+            <h3 id="selling-deals" className="font-bold">
+              판매 중 <span className="tabular-nums text-brand">{selling.length}</span>
+            </h3>
+            {selling.length === 0 ? (
+              <p className="mt-2 text-sm text-muted">지금 판매 중인 상품이 없어요.</p>
+            ) : (
+              <ul className="mt-2 space-y-3">{selling.map((deal) => renderDeal(deal, false))}</ul>
+            )}
+          </section>
+          {closed.length > 0 && (
+            <section aria-labelledby="closed-deals">
+              <h3 id="closed-deals" className="font-bold text-muted">
+                마감됨 <span className="tabular-nums">{closed.length}</span>
+              </h3>
+              <ul className="mt-2 space-y-3">{closed.map((deal) => renderDeal(deal, true))}</ul>
+            </section>
+          )}
+        </div>
+      )}
       <div role="status" className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
         {toast && (
           <p className="max-w-md rounded-xl bg-ink px-4 py-3 text-sm font-semibold text-white shadow-lg">{toast}</p>
