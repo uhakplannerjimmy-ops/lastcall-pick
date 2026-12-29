@@ -342,7 +342,7 @@ export function PostBoard() {
               required
               value={storeName}
               onChange={(e) => setStoreName(e.target.value)}
-              placeholder="예: 검단 빵집"
+              placeholder="예: 우리 동네 빵집"
               className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm"
             />
           </div>
